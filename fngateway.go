@@ -54,7 +54,8 @@ func handleFnGateway(c *gin.Context) {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(targetURL)
-			pr.SetXForwarded()
+			// 上游按直接回环请求判定特权接口，转发头必须全部剥除
+			stripForwardingHeaders(pr.Out.Header)
 
 			// 剥除网关前缀
 			p := strings.TrimPrefix(pr.Out.URL.Path, fnGatewayPrefix)

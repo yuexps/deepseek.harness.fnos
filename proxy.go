@@ -298,6 +298,21 @@ var (
 	proxyAddr   string
 )
 
+// stripForwardingHeaders 剥除请求中的代理转发头
+func stripForwardingHeaders(h http.Header) {
+	for _, name := range []string{
+		"Forwarded",
+		"X-Forwarded-For",
+		"X-Forwarded-Host",
+		"X-Forwarded-Proto",
+		"X-Forwarded-Port",
+		"X-Real-Ip",
+		"X-Original-Forwarded-For",
+	} {
+		h.Del(name)
+	}
+}
+
 func updateReverseProxyTarget() {
 	cfg := GetConfig()
 	proxyTarget, _ = url.Parse(fmt.Sprintf("http://127.0.0.1:%d", cfg.GetServerPort()))
@@ -335,7 +350,8 @@ func startReverseProxyLocked() error {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(proxyTarget)
-			pr.SetXForwarded()
+			// 上游按直接回环请求判定特权接口，转发头必须全部剥除
+			stripForwardingHeaders(pr.Out.Header)
 			// 统一回环 Host 标头，保证上游计算的 authority 恒定
 			pr.Out.Host = proxyTarget.Host
 			pr.Out.Header.Set("Host", proxyTarget.Host)
