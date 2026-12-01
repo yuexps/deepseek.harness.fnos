@@ -12,7 +12,8 @@ cd ..
 
 echo "[INFO] 正在交叉编译 Linux x86_64 二进制文件..."
 mkdir -p fnpack/app/bin
-GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o fnpack/app/bin/deepseek.harness .
+# 禁用 cgo 并钉死 GOAMD64=v1：避免 C 工具链把 AVX 等非基线指令编进产物
+CGO_ENABLED=0 GOAMD64=v1 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o fnpack/app/bin/deepseek.harness .
 
 echo "[INFO] 正在调用 fnpack 构建 fpk 安装包..."
 cd fnpack

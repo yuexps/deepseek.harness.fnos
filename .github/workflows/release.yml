@@ -47,8 +47,9 @@ jobs:
       - name: Compile Go Binaries (amd64 & arm64)
         run: |
           mkdir -p /tmp/gobins
-          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/gobins/${{ env.BIN_NAME }}-amd64 .
-          GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /tmp/gobins/${{ env.BIN_NAME }}-arm64 .
+          # 禁用 cgo 并钉死 GOAMD64=v1：避免 C 工具链把 AVX 等非基线指令编进产物
+          CGO_ENABLED=0 GOAMD64=v1 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /tmp/gobins/${{ env.BIN_NAME }}-amd64 .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /tmp/gobins/${{ env.BIN_NAME }}-arm64 .
 
       - name: Build All FPK Packages (Parallel)
         run: |
