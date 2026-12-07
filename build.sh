@@ -19,8 +19,8 @@ echo "[INFO] 正在调用 fnpack 构建 fpk 安装包..."
 cd fnpack
 # 使用 fnpack 目录下的本地打包 CLI
 case "$(uname -s)" in
-    Linux*) FP_BIN="fnpack-1.2.3-linux-amd64" ;;
-    MINGW*|MSYS*|CYGWIN*) FP_BIN="fnpack-1.2.3-windows-amd64" ;;
+    Linux*) FP_BIN="fnpack-1.3.4-linux-amd64" ;;
+    MINGW*|MSYS*|CYGWIN*) FP_BIN="fnpack-1.3.4-windows-amd64" ;;
     *) FP_BIN="" ;;
 esac
 if [ -n "$FP_BIN" ] && [ -x "./$FP_BIN" ]; then

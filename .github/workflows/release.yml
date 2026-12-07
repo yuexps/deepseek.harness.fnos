@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 env:
-  FNPACK_BIN: fnpack-1.2.3-linux-amd64
+  FNPACK_BIN: fnpack-1.3.4-linux-amd64
   BIN_NAME: deepseek.harness
 
 jobs:
@@ -52,7 +52,19 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o /tmp/gobins/${{ env.BIN_NAME }}-arm64 .
 
       - name: Build All FPK Packages (Parallel)
+        env:
+          DEVELOPER_KEY: ${{ secrets.DEVELOPER_KEY }}
+          DEVELOPER_CRT: ${{ secrets.DEVELOPER_CRT }}
         run: |
+          trap 'rm -f /tmp/developer.key /tmp/developer.crt' EXIT
+          FNPACK_ARGS=("--nosign")
+          if [ -n "$DEVELOPER_KEY" ] && [ -n "$DEVELOPER_CRT" ]; then
+            printf '%s' "$DEVELOPER_KEY" | tr -d '\r\n ' | base64 -d > /tmp/developer.key
+            printf '%s' "$DEVELOPER_CRT" | tr -d '\r\n ' | base64 -d > /tmp/developer.crt
+            chmod 600 /tmp/developer.key
+            FNPACK_ARGS=("--key" "/tmp/developer.key" "--cert" "/tmp/developer.crt")
+          fi
+
           cp -r fnpack fnpack_base
           rm -f fnpack_base/*.fpk
 
@@ -63,7 +75,7 @@ jobs:
             cp /tmp/gobins/${{ env.BIN_NAME }}-amd64 fnpack_x86/app/bin/${{ env.BIN_NAME }}
             cd fnpack_x86
             chmod +x ${{ env.FNPACK_BIN }}
-            ./${{ env.FNPACK_BIN }} build
+            ./${{ env.FNPACK_BIN }} build "${FNPACK_ARGS[@]}"
             cd ..
             mv fnpack_x86/${{ env.BIN_NAME }}.fpk ./${{ env.BIN_NAME }}-x86.fpk
             rm -rf fnpack_x86
@@ -79,7 +91,7 @@ jobs:
             sed -i 's/platform[[:space:]]*=[[:space:]]*x86/platform              = arm/g' fnpack_arm/manifest
             cd fnpack_arm
             chmod +x ${{ env.FNPACK_BIN }}
-            ./${{ env.FNPACK_BIN }} build
+            ./${{ env.FNPACK_BIN }} build "${FNPACK_ARGS[@]}"
             cd ..
             mv fnpack_arm/${{ env.BIN_NAME }}.fpk ./${{ env.BIN_NAME }}-arm.fpk
             rm -rf fnpack_arm
@@ -254,18 +266,17 @@ jobs:
                  --arg changelog "$CHANGELOG" \
                  '
                  .apps["deepseek.harness"].releases[$ver] = {
+                   "changelog": $changelog,
                    "packages": {
                      "x86": {
                        "download_url": $x86_url,
                        "sha256": $x86_sha,
-                       "size": $x86_size,
-                       "changelog": $changelog
+                       "size": $x86_size
                      },
                      "arm": {
                        "download_url": $arm_url,
                        "sha256": $arm_sha,
-                       "size": $arm_size,
-                       "changelog": $changelog
+                       "size": $arm_size
                      }
                    }
                  }

@@ -29,7 +29,7 @@ if %ERRORLEVEL% neq 0 (
 
 echo [INFO] 正在调用 fnpack 构建 fpk 安装包...
 cd fnpack
-call fnpack-1.2.3-windows-amd64 build
+call fnpack-1.3.4-windows-amd64 build
 if %ERRORLEVEL% neq 0 (
     echo [ERROR] fpk 包构建失败！
     cd ..
