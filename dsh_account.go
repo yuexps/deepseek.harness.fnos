@@ -22,6 +22,7 @@ import (
 
 // DshAccountStatus DeepSeek 账号状态数据结构
 type DshAccountStatus struct {
+	ID            string `json:"id,omitempty"`
 	Status        string `json:"status"` // signed-out 或 credential-stored
 	Name          string `json:"name,omitempty"`
 	Contact       string `json:"contact,omitempty"`
@@ -235,12 +236,14 @@ func handleAccountStatus(c *gin.Context) {
 			var profileOutcome struct {
 				Status string `json:"status"`
 				Value  struct {
+					ID        string `json:"id"`
 					Name      string `json:"name"`
 					Contact   string `json:"contact"`
 					AvatarURL string `json:"avatarUrl"`
 				} `json:"value"`
 			}
 			if json.Unmarshal(rawProfile, &profileOutcome) == nil && profileOutcome.Status == "ready" {
+				status.ID = strings.TrimSpace(profileOutcome.Value.ID)
 				status.Name = profileOutcome.Value.Name
 				status.Contact = profileOutcome.Value.Contact
 				status.AvatarURL = profileOutcome.Value.AvatarURL
@@ -275,7 +278,7 @@ func handleAccountStatus(c *gin.Context) {
 			LogWarning("[账号] 查询余额失败: %v", err)
 		}
 
-		if status.Name != "" || status.Contact != "" {
+		if status.ID != "" || status.Name != "" || status.Contact != "" {
 			syncActiveAccountToPool(&status)
 		}
 	}
@@ -687,6 +690,38 @@ func extractTokenHash(record map[string]any) string {
 	return hex.EncodeToString(hash[:])[:16]
 }
 
+// resolveAccountPoolID 生成账号池主键（优先官方账号 ID，其次联系方式，兜底凭据哈希）
+func resolveAccountPoolID(status *DshAccountStatus, tokenHash string) string {
+	if status.ID != "" {
+		return status.ID
+	}
+	if status.Contact != "" {
+		return status.Contact
+	}
+	return tokenHash
+}
+
+// findAccountPoolIndex 查找当前账号在账号池中的索引（优先精确匹配，兼容未迁移的旧版记录）
+func findAccountPoolIndex(items []AccountPoolItem, status *DshAccountStatus, tokenHash string) int {
+	for i, item := range items {
+		if (status.ID != "" && item.ID == status.ID) || item.ID == tokenHash || extractTokenHash(item.Credential) == tokenHash {
+			return i
+		}
+	}
+	if status.Contact == "" {
+		return -1
+	}
+	for i, item := range items {
+		if item.Contact != status.Contact {
+			continue
+		}
+		if item.ID == item.Contact || item.ID == extractTokenHash(item.Credential) {
+			return i
+		}
+	}
+	return -1
+}
+
 // syncActiveAccountToPool 将当前活跃账号及其凭据自动归档到账号池
 func syncActiveAccountToPool(status *DshAccountStatus) {
 	if status == nil || status.Status != "credential-stored" {
@@ -706,19 +741,8 @@ func syncActiveAccountToPool(status *DshAccountStatus) {
 
 	items := loadAccountPoolLocked()
 	now := time.Now().Unix()
-
-	foundIdx := -1
-	for i, item := range items {
-		if (status.Contact != "" && item.Contact == status.Contact) || item.ID == tokenHash || extractTokenHash(item.Credential) == tokenHash {
-			foundIdx = i
-			break
-		}
-	}
-
-	accountID := tokenHash
-	if status.Contact != "" {
-		accountID = status.Contact
-	}
+	foundIdx := findAccountPoolIndex(items, status, tokenHash)
+	accountID := resolveAccountPoolID(status, tokenHash)
 
 	if foundIdx >= 0 {
 		items[foundIdx].ID = accountID

@@ -216,13 +216,7 @@ export const useSystemStore = defineStore('system', () => {
       return
     }
 
-    if (mode === 'port') {
-      const port = cfg?.proxy_port || 2299
-      await trimSdk.openURL(`http://${window.location.hostname}:${port}/`, '_blank')
-      return
-    }
-
-    // 默认飞牛网关直连模式
+    // 飞牛网关与网关+端口模式均通过飞牛统一网关打开
     const gatewayUrl = `${window.location.origin}/app/deepseek-harness/fngateway/`
     await trimSdk.openURL(gatewayUrl, '_blank')
   }

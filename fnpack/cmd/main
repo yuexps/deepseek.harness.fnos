@@ -32,11 +32,15 @@ start_process() {
         return 0
     fi
 
+    if [ -n "${TRIM_APPDEST}" ]; then
+        rm -f "${TRIM_APPDEST}/web.sock"
+    fi
+
     log_msg "正在启动 deepseek.harness 应用进程 (CMD=${CMD}, DATA_LIBRARY_PATH=${DATA_LIBRARY_PATH}, DSH_RUN_USER=${DSH_RUN_USER})..."
-    if [ "${DSH_RUN_USER}" != "root" ] && id "${DSH_RUN_USER}" >/dev/null 2>&1; then
-        su -s /bin/bash "${DSH_RUN_USER}" -c "${CMD}" &
+    if [ "${DSH_RUN_USER}" != "root" ]; then
+        su -s /bin/bash "${DSH_RUN_USER}" -c "exec '${CMD}'" &
     else
-        bash -c "${CMD}" &
+        "${CMD}" &
     fi
     local pid=$!
     printf "%s" "${pid}" > ${PID_FILE}
@@ -58,6 +62,8 @@ stop_process() {
         pid=$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')
         if check_process "${pid}"; then
             log_msg "向主进程 PID: ${pid} 发送 SIGTERM 停止信号..."
+            # 普通用户模式下外层可能是 su 进程，同步向其直接子进程发送 SIGTERM 以触发优雅停机
+            pkill -TERM -P "${pid}" 2>/dev/null || true
             kill -TERM "${pid}" >> ${LOG_FILE} 2>&1
 
             local count=0
@@ -68,6 +74,7 @@ stop_process() {
 
             if check_process "${pid}"; then
                 log_err "主进程 PID: ${pid} 未在 5 秒内停止，发送 SIGKILL。"
+                pkill -KILL -P "${pid}" 2>/dev/null || true
                 kill -KILL "${pid}" 2>/dev/null || true
             fi
         fi

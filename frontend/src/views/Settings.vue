@@ -79,12 +79,12 @@
                             <Help />
                           </n-icon>
                         </template>
-                        对外暴露的代理访问端口 (默认 2299)，用于 Web 客户端直连
+                        对外暴露的反向代理端口（默认 2299），仅在「网关+端口」或「自定义」模式下启用监听
                       </n-tooltip>
                     </div>
                   </template>
                   <n-input-number v-model:value="config.proxy_port" :min="1" :max="65535" placeholder="2299"
-                    class="w-full" />
+                    :disabled="config.access_mode === 'fngateway'" class="w-full" />
                 </n-form-item>
               </n-gi>
 
@@ -111,7 +111,7 @@
               </n-gi>
 
               <n-gi span="2 m:1">
-                <n-form-item label="访问控制密码" path="access_password">
+                <n-form-item label="反代访问密码" path="access_password">
                   <template #label>
                     <div class="flex items-center gap-1.5">
                       <span>反代访问密码</span>
@@ -122,21 +122,22 @@
                             <Help />
                           </n-icon>
                         </template>
-                        反向代理端口的访问密码，留空则不开启访问校验
+                        反向代理端口的访问密码；「网关+端口」模式下必填，「自定义」模式下留空将依赖外部反代鉴权
                       </n-tooltip>
                     </div>
                   </template>
                   <n-input type="password" show-password-on="click" v-model:value="config.access_password"
-                    placeholder="留空则不启用密码保护" autocomplete="new-password" />
+                    :disabled="config.access_mode === 'fngateway'" :placeholder="accessPasswordPlaceholder"
+                    autocomplete="new-password" />
                 </n-form-item>
               </n-gi>
 
-              <!-- 第三行：打开方式选择 -->
+              <!-- 第三行：访问方式 -->
               <n-gi span="2">
-                <n-form-item label="打开方式选择" path="access_mode">
+                <n-form-item label="访问方式" path="access_mode" :show-feedback="false">
                   <template #label>
                     <div class="flex items-center gap-1.5">
-                      <span>打开方式选择</span>
+                      <span>访问方式</span>
                       <n-tooltip :trigger="isTouch ? 'click' : 'hover'">
                         <template #trigger>
                           <n-icon size="14"
@@ -144,7 +145,7 @@
                             <Help />
                           </n-icon>
                         </template>
-                        控制概览页「进入 Harness」按钮的访问链路
+                        控制内置反代端口的启用状态及概览页「进入 Harness」按钮的打开方式
                       </n-tooltip>
                     </div>
                   </template>
@@ -153,16 +154,28 @@
                       飞牛网关
                     </n-radio-button>
                     <n-radio-button value="port" class="!flex-1 text-center">
-                      反代端口
+                      网关+端口
                     </n-radio-button>
                     <n-radio-button value="custom" class="!flex-1 text-center">
-                      自定义地址
+                      自定义
                     </n-radio-button>
                   </n-radio-group>
                 </n-form-item>
+                <div v-if="config.access_mode === 'fngateway'"
+                  class="mt-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  仅通过飞牛统一网关访问，不开放内置反代端口。
+                </div>
+                <div v-else-if="config.access_mode === 'port'"
+                  class="mt-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  同时开放内置反代端口（须设密码），概览页入口仍走飞牛网关。
+                </div>
+                <div v-else-if="config.access_mode === 'custom'"
+                  class="mt-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  同时开放内置反代端口（密码可留空），概览页入口跳转下方自定义地址。
+                </div>
               </n-gi>
 
-              <!-- 自定义外部地址输入框 (仅在选中自定义地址时动态渲染) -->
+              <!-- 自定义外部地址输入框 (仅在选中自定义模式时动态渲染) -->
               <n-gi v-if="config.access_mode === 'custom'" span="2">
                 <n-form-item label="自定义外部访问地址" path="reverse_proxy_url">
                   <template #label>
@@ -182,6 +195,10 @@
                   <n-input v-model:value="config.reverse_proxy_url" placeholder="例如 https://dsh.example.com:2299"
                     clearable />
                 </n-form-item>
+                <n-alert v-if="!config.access_password?.trim()" type="warning" :bordered="false"
+                  class="mt-1 rounded-xl text-xs">
+                  当前未设置反代访问密码，内置反代端口（{{ config.proxy_port || 2299 }}）将以无鉴权模式监听。请确保外部反向代理已配置独立访问控制，避免将端口直接暴露至公网。
+                </n-alert>
               </n-gi>
 
             </n-grid>
@@ -299,6 +316,7 @@ import { ref, computed, h, watch, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
   NCard,
+  NAlert,
   NForm,
   NFormItem,
   NGrid,
@@ -391,8 +409,22 @@ onUnmounted(() => {
   trimSdk.clearExitPageTips()
 })
 
+// 反代访问密码输入框占位文案
+const accessPasswordPlaceholder = computed(() => {
+  if (config.value.access_mode === 'port') return '必填，用于保护反代端口访问'
+  if (config.value.access_mode === 'custom') return '建议设置，留空则依赖外部反代鉴权'
+  return '飞牛网关模式不启用反代端口'
+})
+
+watch(
+  () => config.value.access_mode,
+  () => {
+    formRef.value?.restoreValidation()
+  }
+)
+
 // 表单输入校验规则
-const rules: FormRules = {
+const rules = computed<FormRules>(() => ({
   server_port: [
     { required: true, type: 'number', message: '请输入内部监听端口', trigger: ['input', 'blur'] },
     {
@@ -409,7 +441,12 @@ const rules: FormRules = {
     }
   ],
   proxy_port: [
-    { required: true, type: 'number', message: '请输入反向代理端口', trigger: ['input', 'blur'] },
+    {
+      required: config.value.access_mode !== 'fngateway',
+      type: 'number',
+      message: '请输入反向代理端口',
+      trigger: ['input', 'blur']
+    },
     {
       validator(_rule, value: number) {
         if (!value || value < 1 || value > 65535) {
@@ -417,6 +454,18 @@ const rules: FormRules = {
         }
         if (value === config.value.server_port) {
           return new Error('反向代理端口不能与内部监听端口相同')
+        }
+        return true
+      },
+      trigger: ['input', 'blur']
+    }
+  ],
+  access_password: [
+    {
+      required: config.value.access_mode === 'port',
+      validator(_rule, value: string) {
+        if (config.value.access_mode === 'port' && (!value || !value.trim())) {
+          return new Error('网关+端口模式下必须设置反代访问密码')
         }
         return true
       },
@@ -441,7 +490,7 @@ const rules: FormRules = {
       validator(_rule, value: string) {
         if (config.value.access_mode !== 'custom') return true
         if (!value || !value.trim()) {
-          return new Error('请填写自定义外部访问地址')
+          return new Error('自定义模式下必须填写外部访问地址')
         }
         const trimmed = value.trim()
         if (!/^(http|https):\/\//i.test(trimmed)) {
@@ -452,7 +501,7 @@ const rules: FormRules = {
       trigger: ['input', 'blur']
     }
   ]
-}
+}))
 
 onMounted(async () => {
   const hasValidUpdateChannel = updateChannelOptions.some((option) => option.value === config.value.update_channel)

@@ -41,13 +41,15 @@ if [ -n "${DATA_LIBRARY_PATH}" ] && [ -d "${DATA_LIBRARY_PATH}" ]; then
              "${DATA_LIBRARY_PATH}/home" \
              "${DATA_LIBRARY_PATH}/pnpm-env" \
              "${DATA_LIBRARY_PATH}/pnpm-home" \
-             "${DATA_LIBRARY_PATH}/npm-cache"
+             "${DATA_LIBRARY_PATH}/npm-cache" \
+             "${DATA_LIBRARY_PATH}/snapshots"
 
-    if id "${DSH_RUN_USER}" >/dev/null 2>&1; then
-        chown -R "${DSH_RUN_USER}" "${DATA_LIBRARY_PATH}" 2>/dev/null || true
-    fi
+    chown -R "${DSH_RUN_USER}" "${DATA_LIBRARY_PATH}" 2>/dev/null || true
 
     chmod -R u+rwX,g+rX,o+rX "${DATA_LIBRARY_PATH}" 2>/dev/null || true
+    if [ -f "${DATA_LIBRARY_PATH}/dsh-data/.credentials.yaml" ]; then
+        chmod 600 "${DATA_LIBRARY_PATH}/dsh-data/.credentials.yaml" 2>/dev/null || true
+    fi
 fi
 
 # 4. 清理可能残留的 Unix Socket

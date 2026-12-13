@@ -587,11 +587,36 @@ func handleSaveConfig(c *gin.Context) {
 		return
 	}
 
+	cfg.AccessMode = strings.TrimSpace(cfg.AccessMode)
+	cfg.ReverseProxyURL = strings.TrimSpace(cfg.ReverseProxyURL)
 	if cfg.AccessMode == "" {
 		if cfg.ReverseProxyURL != "" {
 			cfg.AccessMode = "custom"
 		} else {
 			cfg.AccessMode = "fngateway"
+		}
+	}
+	switch cfg.AccessMode {
+	case "fngateway", "port", "custom":
+	default:
+		Fail(c, http.StatusBadRequest, "不支持的访问方式: "+cfg.AccessMode)
+		return
+	}
+
+	cfg.AccessPassword = strings.TrimSpace(cfg.AccessPassword)
+	if cfg.AccessMode == "port" && cfg.AccessPassword == "" {
+		Fail(c, http.StatusBadRequest, "网关+端口模式下必须设置反代访问密码")
+		return
+	}
+	if cfg.AccessMode == "custom" {
+		if cfg.ReverseProxyURL == "" {
+			Fail(c, http.StatusBadRequest, "自定义模式下必须填写外部访问地址")
+			return
+		}
+		lowerURL := strings.ToLower(cfg.ReverseProxyURL)
+		if !strings.HasPrefix(lowerURL, "http://") && !strings.HasPrefix(lowerURL, "https://") {
+			Fail(c, http.StatusBadRequest, "外部访问地址需以 http:// 或 https:// 开头")
+			return
 		}
 	}
 
@@ -607,6 +632,9 @@ func handleSaveConfig(c *gin.Context) {
 	oldCfg := GetConfig()
 	serverPortChanged := oldCfg.ServerPort != cfg.ServerPort
 	proxyPortChanged := oldCfg.ProxyPort != cfg.ProxyPort
+	oldProxyEnabled := oldCfg.ShouldRunReverseProxy()
+	newProxyEnabled := cfg.ShouldRunReverseProxy()
+	proxyConfigChanged := (oldProxyEnabled != newProxyEnabled) || (newProxyEnabled && proxyPortChanged)
 	heapMemChanged := oldCfg.HeapMemoryLimit != cfg.HeapMemoryLimit
 	oldProxyDshEffective := oldCfg.NetworkProxy != "" && oldCfg.IsProxyDshRuntimeEnabled()
 	newProxyDshEffective := cfg.NetworkProxy != "" && cfg.IsProxyDshRuntimeEnabled()
@@ -620,7 +648,7 @@ func handleSaveConfig(c *gin.Context) {
 		}
 	}
 
-	if proxyPortChanged {
+	if newProxyEnabled && (!oldProxyEnabled || proxyPortChanged) {
 		if err := checkPortAvailable(cfg.ProxyPort); err != nil {
 			Fail(c, http.StatusBadRequest, fmt.Sprintf("反向代理端口 %d 已被占用，请更换端口", cfg.ProxyPort))
 			return
@@ -657,8 +685,13 @@ func handleSaveConfig(c *gin.Context) {
 				_ = Restart()
 			}()
 		}
-	} else if proxyPortChanged {
+	} else if proxyConfigChanged {
+		if oldProxyEnabled != newProxyEnabled {
+			LogInfo("[配置] 访问方式变更 (%s → %s)", oldCfg.AccessMode, cfg.AccessMode)
+		}
 		restartReverseProxy()
+	} else if newProxyEnabled && strings.TrimSpace(oldCfg.AccessPassword) != "" && cfg.AccessPassword == "" {
+		LogWarning("[安全] 已清空反代端口 %d 的反代访问密码，请确保外部反向代理已配置独立鉴权", cfg.GetProxyPort())
 	}
 
 	if oldCfg.GetUpdateChannel() != cfg.GetUpdateChannel() {

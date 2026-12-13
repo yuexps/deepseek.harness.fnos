@@ -55,6 +55,12 @@ func (c Config) GetProxyPort() int {
 	return c.ProxyPort
 }
 
+// ShouldRunReverseProxy 判断当前访问模式是否需要启用内置反向代理监听
+func (c Config) ShouldRunReverseProxy() bool {
+	mode := strings.TrimSpace(c.AccessMode)
+	return mode == "port" || mode == "custom"
+}
+
 func (c Config) GetNpmRegistry() string {
 	if trimmed := strings.TrimSpace(c.NpmRegistry); trimmed != "" {
 		return trimmed
@@ -191,8 +197,16 @@ var homeProxyEnvNames = map[string]struct{}{
 	"HTTP_PROXY": {}, "HTTPS_PROXY": {}, "ALL_PROXY": {}, "NO_PROXY": {},
 }
 
+// homeEndpointEnvNames 环境变量文件所在层允许设置的精确大写端点变量
+var homeEndpointEnvNames = map[string]struct{}{
+	"DEEPSEEK_BASE_URL": {}, "DEEPSEEK_SEARCH_BASE_URL": {},
+}
+
 // isReservedEnvName 判断变量名是否只能由启动环境设置
 func isReservedEnvName(name string) bool {
+	if _, isEndpoint := homeEndpointEnvNames[name]; isEndpoint {
+		return false
+	}
 	upper := strings.ToUpper(name)
 	if _, isProxy := homeProxyEnvNames[upper]; isProxy {
 		return false

@@ -84,7 +84,7 @@
               class="py-2.5 sm:py-3 px-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100/80 dark:border-white/[0.06] flex flex-col justify-center items-center gap-0.5">
               <span class="text-xs text-slate-400 dark:text-slate-500">充值余额</span>
               <div class="text-base sm:text-lg font-bold text-slate-700 dark:text-slate-200 font-mono">
-                {{ accountStatus.balance ? `${accountStatus.currency === 'USD' ? '$' : '¥'}
+                {{ accountStatus.balance ? `${currencySymbol(accountStatus.currency)}
                 ${formatAmount(accountStatus.balance)}` :
                   '-'
                 }}
@@ -96,7 +96,7 @@
               class="py-2.5 sm:py-3 px-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-100/80 dark:border-white/[0.06] flex flex-col justify-center items-center gap-0.5">
               <span class="text-xs text-slate-400 dark:text-slate-500">赠送额度</span>
               <div class="text-base sm:text-lg font-bold text-slate-700 dark:text-slate-200 font-mono">
-                {{ accountStatus.bonus_balance ? `${accountStatus.currency === 'USD' ? '$' : '¥'}
+                {{ accountStatus.bonus_balance ? `${currencySymbol(accountStatus.currency)}
                 ${formatAmount(accountStatus.bonus_balance)}` : '-' }}
               </div>
             </div>
@@ -227,7 +227,7 @@
                   <p class="text-[11px] text-slate-400 dark:text-slate-500 truncate">
                     {{ item.contact || '已验证' }}
                     <span v-if="item.balance" class="ml-1 text-slate-600 dark:text-slate-300 font-mono">
-                      (¥{{ formatAmount(item.balance) }})
+                      ({{ currencySymbol(item.currency) }}{{ formatAmount(item.balance) }})
                     </span>
                   </p>
                 </div>
@@ -435,6 +435,11 @@ async function refreshPageData() {
   } else {
     message.error('刷新失败，请稍后重试')
   }
+}
+
+// 根据币种返回展示符号
+function currencySymbol(currency?: string) {
+  return currency === 'USD' ? '$' : '¥'
 }
 
 // 格式化金额显示（保留两位小数）

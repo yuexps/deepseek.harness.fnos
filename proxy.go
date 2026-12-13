@@ -53,6 +53,18 @@ type clientAuthStatus struct {
 var (
 	authLockMu       sync.Mutex
 	clientAuthRecord = make(map[string]*clientAuthStatus)
+
+	// publicProxyStaticPaths 无需密码鉴权即可访问的公开静态元数据路径
+	publicProxyStaticPaths = map[string]struct{}{
+		"/manifest.webmanifest":  {},
+		"/favicon.svg":           {},
+		"/favicon-dark.svg":      {},
+		"/pwa-icon.svg":          {},
+		"/apple-touch-icon.png":  {},
+		"/icon-192.png":          {},
+		"/icon-512.png":          {},
+		"/icon-maskable-512.png": {},
+	}
 )
 
 func getClientIP(r *http.Request) string {
@@ -229,7 +241,7 @@ func proxyWithAuth(next http.Handler) http.Handler {
 		}
 
 		// 放行公开静态元数据（避免 PWA 清单与图标因无凭证而触发登录拦截）
-		if r.URL.Path == "/manifest.webmanifest" || r.URL.Path == "/favicon.svg" || r.URL.Path == "/favicon-dark.svg" || r.URL.Path == "/pwa-icon.svg" {
+		if _, isPublic := publicProxyStaticPaths[r.URL.Path]; isPublic {
 			if r.URL.Path == "/pwa-icon.svg" && len(pwaIconSvgBytes) > 0 {
 				w.Header().Set("Content-Type", "image/svg+xml")
 				w.Header().Set("Cache-Control", "public, max-age=86400")
@@ -328,6 +340,18 @@ func startReverseProxy() error {
 func startReverseProxyLocked() error {
 	if proxyHTTP != nil {
 		return nil
+	}
+
+	cfg := GetConfig()
+	if !cfg.ShouldRunReverseProxy() {
+		return nil
+	}
+	if strings.TrimSpace(cfg.AccessPassword) == "" {
+		if cfg.AccessMode == "port" {
+			LogWarning("[安全] 当前处于网关+端口模式且未设置反代访问密码，端口 %d 对外无鉴权暴露，请尽快在应用设置中补充", cfg.GetProxyPort())
+		} else if cfg.AccessMode == "custom" {
+			LogWarning("[安全] 当前反代端口 %d 未设置反代访问密码，请确保外部反向代理已配置独立鉴权", cfg.GetProxyPort())
+		}
 	}
 
 	updateReverseProxyTarget()
@@ -514,12 +538,15 @@ func proxyErrMessage() string {
 	}
 }
 
-// restartReverseProxy 按最新配置重启反向代理
+// restartReverseProxy 按最新配置热重载或停止反向代理
 func restartReverseProxy() {
 	proxyMu.Lock()
 	defer proxyMu.Unlock()
 	stopReverseProxyLocked()
 	if state.Status() != StatusRunning {
+		return
+	}
+	if !GetConfig().ShouldRunReverseProxy() {
 		return
 	}
 	LogInfo("[代理] 配置变更，执行热重载")
@@ -549,6 +576,7 @@ func rewriteProxyManifest(body []byte) []byte {
 		for _, ic := range icons {
 			if icMap, ok := ic.(map[string]any); ok {
 				icMap["src"] = "/pwa-icon.svg"
+				icMap["type"] = "image/svg+xml"
 			}
 		}
 	}

@@ -240,6 +240,7 @@ export interface CreateSnapshotParams {
  * DeepSeek 官方账号状态
  */
 export interface DshAccountStatus {
+  id?: string
   status: 'signed-out' | 'credential-stored'
   name?: string
   contact?: string

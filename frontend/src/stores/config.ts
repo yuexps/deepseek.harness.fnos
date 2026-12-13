@@ -74,6 +74,29 @@ export const useConfigStore = defineStore('config', () => {
     }
   }
 
+  // 规范化服务端配置，补齐后端 omitempty 省略的默认值字段
+  function normalizeConfig(raw: SettingsConfig): SettingsConfig {
+    const data: SettingsConfig = { ...raw }
+    if (!data.access_mode) {
+      data.access_mode = data.reverse_proxy_url ? 'custom' : 'fngateway'
+    }
+    data.heap_memory_limit = data.heap_memory_limit ?? 0
+    data.proxy_dsh_runtime = Boolean(data.proxy_dsh_runtime)
+    data.network_proxy = data.network_proxy ?? ''
+    data.reverse_proxy_url = data.reverse_proxy_url ?? ''
+    data.access_password = data.access_password ?? ''
+    if (!data.npm_registry) {
+      data.npm_registry = 'https://registry.npmmirror.com'
+    }
+    const storedChannel = String(data.update_channel || '')
+    if (storedChannel === 'stable') {
+      data.update_channel = 'latest'
+    } else if (!['latest', 'alpha', 'next', 'newest'].includes(storedChannel)) {
+      data.update_channel = 'latest'
+    }
+    return data
+  }
+
   // 加载服务端配置
   async function fetchConfig(force = false): Promise<void> {
     if (configLoaded.value && !force) return
@@ -83,23 +106,7 @@ export const useConfigStore = defineStore('config', () => {
     try {
       const res = await configApi.getConfig()
       if (res.success && res.data) {
-        const data = { ...res.data }
-        if (!data.access_mode) {
-          data.access_mode = data.reverse_proxy_url ? 'custom' : 'fngateway'
-        }
-        data.heap_memory_limit = data.heap_memory_limit ?? 0
-        if (data.proxy_dsh_runtime === undefined) {
-          data.proxy_dsh_runtime = false
-        }
-        if (!data.npm_registry) {
-          data.npm_registry = 'https://registry.npmmirror.com'
-        }
-        const storedChannel = String(data.update_channel || '')
-        if (storedChannel === 'stable') {
-          data.update_channel = 'latest'
-        } else if (!['latest', 'alpha', 'next', 'newest'].includes(storedChannel)) {
-          data.update_channel = 'latest'
-        }
+        const data = normalizeConfig(res.data)
         config.value = { ...data }
         savedConfig.value = { ...data }
         configLoaded.value = true
@@ -127,7 +134,9 @@ export const useConfigStore = defineStore('config', () => {
       }
       const res = await configApi.saveConfig(config.value)
       if (res.success && res.data) {
-        savedConfig.value = { ...config.value }
+        const data = normalizeConfig(res.data)
+        config.value = { ...data }
+        savedConfig.value = { ...data }
       }
       return res
     } finally {
