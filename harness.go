@@ -358,11 +358,8 @@ func startLocked() error {
 	killHarnessLocked()
 	SetCurrentLaunchToken("")
 
-	// 保护敏感凭据文件仅属主可读写 (mode 600)
-	credFile := filepath.Join(globalDshHome, ".credentials.yaml")
-	if _, err := os.Stat(credFile); err == nil {
-		_ = os.Chmod(credFile, 0600)
-	}
+	// 修复 fnOS TrimACL 文件继承并保护凭据文件仅属主可读写
+	ensureCredentialPermissions()
 
 	cfg := GetConfig()
 	port := cfg.GetServerPort()
