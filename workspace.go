@@ -96,7 +96,10 @@ func notifyWorkspace() {
 	}
 }
 
-// workspaceFile 对应 dsh workspace domain 的持久化结构（unit.version=2）
+// maxWorkspaceFileVersion 已适配的 workspace.json 最高版本：v2 记录直接存目录，v3 记录经默认环境指向目录
+const maxWorkspaceFileVersion = 3
+
+// workspaceFile 对应 dsh workspace domain 的持久化结构（unit.version=2/3）
 type workspaceFile struct {
 	Unit struct {
 		Name    string `json:"name"`
@@ -108,22 +111,46 @@ type workspaceFile struct {
 		ArchivedSessionIDs []string `json:"archivedSessionIds"`
 	} `json:"global"`
 	Tables struct {
-		Workspaces map[string]workspaceFileRecord `json:"workspaces"`
+		Workspaces   map[string]workspaceFileRecord   `json:"workspaces"`
+		Environments map[string]environmentFileRecord `json:"environments"`
 	} `json:"tables"`
 }
 
 type workspaceFileRecord struct {
-	Path       string   `json:"path"`
-	Title      string   `json:"title"`
-	SessionIDs []string `json:"sessionIds"`
-	CreatedAt  string   `json:"createdAt"`
-	UpdatedAt  string   `json:"updatedAt"`
+	Path                 string   `json:"path"`
+	DefaultEnvironmentID string   `json:"defaultEnvironmentId"`
+	Title                string   `json:"title"`
+	SessionIDs           []string `json:"sessionIds"`
+	CreatedAt            string   `json:"createdAt"`
+	UpdatedAt            string   `json:"updatedAt"`
 }
 
-func workspaceItemFromFile(id string, rec workspaceFileRecord) WorkspaceItem {
+// environmentFileRecord 对应 v3 的 environments 表记录，resources 首项为该环境主目录
+type environmentFileRecord struct {
+	Resources []environmentResource `json:"resources"`
+}
+
+type environmentResource struct {
+	Kind string `json:"kind"`
+	Path string `json:"path"`
+}
+
+// resolveWorkspacePath 取工作区主目录：v2 记录自带 path，v3 记录经默认环境的首个资源给出
+func resolveWorkspacePath(rec workspaceFileRecord, environments map[string]environmentFileRecord) string {
+	if rec.Path != "" {
+		return rec.Path
+	}
+	env, ok := environments[rec.DefaultEnvironmentID]
+	if !ok || len(env.Resources) == 0 {
+		return ""
+	}
+	return env.Resources[0].Path
+}
+
+func workspaceItemFromFile(id string, rec workspaceFileRecord, environments map[string]environmentFileRecord) WorkspaceItem {
 	return WorkspaceItem{
 		WorkspaceID: id,
-		Path:        rec.Path,
+		Path:        resolveWorkspacePath(rec, environments),
 		Title:       rec.Title,
 		SessionIDs:  rec.SessionIDs,
 		CreatedAt:   rec.CreatedAt,
@@ -141,8 +168,8 @@ func convertWorkspaceFile(data []byte) (WorkspaceValue, error) {
 	if wf.Unit.Name != "workspace" {
 		return WorkspaceValue{}, fmt.Errorf("不支持的存储单元: %s", wf.Unit.Name)
 	}
-	// 版本兜底：当前解析 v2 结构，未来存储格式变更时在此兼容
-	if wf.Unit.Version > 2 {
+	// 版本兜底：当前解析 v2/v3 结构，未来存储格式变更时在此兼容
+	if wf.Unit.Version > maxWorkspaceFileVersion {
 		return WorkspaceValue{}, fmt.Errorf("workspace.json 版本 %d 暂不支持", wf.Unit.Version)
 	}
 	if wf.Tables.Workspaces == nil {
@@ -157,7 +184,7 @@ func convertWorkspaceFile(data []byte) (WorkspaceValue, error) {
 			continue
 		}
 		seen[id] = true
-		val.Items = append(val.Items, workspaceItemFromFile(id, rec))
+		val.Items = append(val.Items, workspaceItemFromFile(id, rec, wf.Tables.Environments))
 	}
 
 	// 兜底：registry 未列出的记录（异常状态）按更新时间倒序追加
@@ -171,7 +198,7 @@ func convertWorkspaceFile(data []byte) (WorkspaceValue, error) {
 	}
 	sort.Slice(leftovers, func(i, j int) bool { return leftovers[i].UpdatedAt > leftovers[j].UpdatedAt })
 	for i, rec := range leftovers {
-		val.Items = append(val.Items, workspaceItemFromFile(leftoverIDs[i], rec))
+		val.Items = append(val.Items, workspaceItemFromFile(leftoverIDs[i], rec, wf.Tables.Environments))
 	}
 
 	val.ArchivedSessionIDs = wf.Global.ArchivedSessionIDs
